@@ -1,0 +1,44 @@
+# Sistema de mensajería (HTML/CSS/JS + PHP + MySQL)
+
+Interfaz tipo “Messenger” con:
+- Registro e inicio de sesión
+- Lista de usuarios existentes (contactos)
+- Envío de mensajes **solo a cuentas existentes**
+- Mensajes guardados en base de datos
+- Tema claro/oscuro
+- Alertas con SweetAlert2
+
+## Requisitos
+- XAMPP (Apache + MySQL/MariaDB)
+- Carpeta del proyecto en `htdocs` (este repo ya está en `c:\xampp\htdocs\mensajeria`)
+
+## Instalación (BD)
+1. Inicia **Apache** y **MySQL** en XAMPP.
+2. Abre phpMyAdmin: `http://localhost/phpmyadmin`
+3. Importa `schema.sql` (crea la BD `bd_usuarios` y recrea las tablas).
+4. Si tu MySQL no usa `root` sin contraseña (o tu BD no se llama `bd_usuarios`), edita `conexion_db.php`.
+
+## Uso
+1. Abre: `http://localhost/mensajeria/`
+2. Crea al menos **2 cuentas** (para poder chatear).
+3. Entra con una cuenta, selecciona un usuario existente y envía mensajes.
+
+## Datos de la cuenta (registro)
+- **Usuario**: 3–30 caracteres (letras, números, `_` o `.`) y debe ser único.
+- **Nombre a mostrar**: opcional (máx. 60).
+- **Email**: válido y único.
+- **Contraseña**: mínimo 6 caracteres + confirmación.
+
+## UI
+- Botón “ojo”: mostrar/ocultar contraseña.
+- Botón “luna/sol”: cambiar entre tema claro y oscuro (se guarda en `localStorage`).
+- Alertas: SweetAlert2 (cargado desde CDN en `index.html`). Si lo quieres 100% offline, descarga SweetAlert2 y reemplaza los `<script>/<link>` del CDN por archivos locales.
+
+## Endpoints (referencia)
+- `api/register.php` (POST JSON) `{ username, displayName, email, password }`
+- `api/login.php` (POST JSON) `{ login, password }`
+- `api/logout.php` (POST)
+- `api/me.php` (GET)
+- `api/contacts.php` (GET)
+- `api/messages.php?with=ID[&after=ID]` (GET)
+- `api/send.php` (POST JSON) `{ to, body }`
