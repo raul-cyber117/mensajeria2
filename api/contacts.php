@@ -12,6 +12,7 @@ SELECT
   u.id,
   u.username,
   u.display_name,
+  u.avatar_file,
   m.id AS last_message_id,
   m.body AS last_message_body,
   m.created_at AS last_message_created_at,
@@ -48,6 +49,7 @@ foreach ($rows as $row) {
         'id' => (int)$row['id'],
         'username' => (string)$row['username'],
         'display_name' => (string)$row['display_name'],
+        'avatar' => $row['avatar_file'] !== null ? (string)$row['avatar_file'] : null,
         'unseen_count' => (int)$row['unseen_count'],
         'last_message' => $row['last_message_id'] ? [
             'id' => (int)$row['last_message_id'],

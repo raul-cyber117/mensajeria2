@@ -2,10 +2,31 @@
 
 declare(strict_types=1);
 
+function clear_output_buffers(): void
+{
+    while (ob_get_level() > 0) {
+        if (@ob_end_clean() === false) {
+            @ob_clean();
+            break;
+        }
+    }
+}
+
 function json_response(array $payload, int $status = 200): void
 {
+    // Asegura que la respuesta sea JSON "limpio" aunque haya warnings/notices previos.
+    clear_output_buffers();
     http_response_code($status);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+
+    try {
+        echo json_encode(
+            $payload,
+            JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
+        );
+    } catch (Throwable $e) {
+        // Último recurso: evitar HTML/stacktraces en el body.
+        echo '{"ok":false,"error":"Error al generar JSON"}';
+    }
     exit;
 }
 
@@ -96,77 +117,106 @@ function public_user_row(array $row): array
         'username' => (string)$row['username'],
         'display_name' => (string)$row['display_name'],
         'email' => (string)$row['email'],
+        'avatar' => array_key_exists('avatar_file', $row) && $row['avatar_file'] !== null ? (string)$row['avatar_file'] : null,
         'created_at' => (string)$row['created_at'],
     ];
 }
 
+function db_exception_response(mysqli_sql_exception $e): void
+{
+    $code = (int)$e->getCode();
+    if ($code === 1146) {
+        error_response('Faltan tablas en la BD. Importa schema.sql en phpMyAdmin.', 500);
+    }
+    if ($code === 1049) {
+        error_response('La base de datos no existe. Importa schema.sql o revisa conexion_db.php.', 500);
+    }
+    if ($code === 1045) {
+        error_response('Acceso denegado a MySQL. Revisa usuario/contraseña en conexion_db.php.', 500);
+    }
+    error_response('Error de base de datos', 500);
+}
+
 function db_prepare(mysqli $conn, string $sql): mysqli_stmt
 {
-    $stmt = $conn->prepare($sql);
-    if (!$stmt) {
-        error_response('Error de base de datos', 500);
+    try {
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            error_response('Error de base de datos', 500);
+        }
+        return $stmt;
+    } catch (mysqli_sql_exception $e) {
+        db_exception_response($e);
     }
-    return $stmt;
 }
 
 function db_bind_and_execute(mysqli_stmt $stmt, string $types = '', array $params = []): void
 {
-    if ($types !== '') {
-        $refs = [];
-        foreach ($params as $k => $v) {
-            $refs[$k] = &$params[$k];
+    try {
+        if ($types !== '') {
+            $refs = [];
+            foreach ($params as $k => $v) {
+                $refs[$k] = &$params[$k];
+            }
+            array_unshift($refs, $types);
+            $ok = call_user_func_array([$stmt, 'bind_param'], $refs);
+            if (!$ok) {
+                error_response('Error de base de datos', 500);
+            }
         }
-        array_unshift($refs, $types);
-        $ok = call_user_func_array([$stmt, 'bind_param'], $refs);
-        if (!$ok) {
+
+        if (!$stmt->execute()) {
             error_response('Error de base de datos', 500);
         }
-    }
-
-    if (!$stmt->execute()) {
-        error_response('Error de base de datos', 500);
+    } catch (mysqli_sql_exception $e) {
+        db_exception_response($e);
     }
 }
 
 function db_fetch_all_assoc(mysqli_stmt $stmt): array
 {
-    if (method_exists($stmt, 'get_result')) {
-        $result = $stmt->get_result();
-        if ($result === false) {
-            error_response('Tu PHP no soporta mysqli->get_result (mysqlnd).', 500);
+    try {
+        if (method_exists($stmt, 'get_result')) {
+            $result = $stmt->get_result();
+            if ($result === false) {
+                error_response('Tu PHP no soporta mysqli->get_result (mysqlnd).', 500);
+            }
+            $rows = [];
+            while ($row = $result->fetch_assoc()) {
+                $rows[] = $row;
+            }
+            return $rows;
         }
+
+        // Fallback (por si get_result no existe). Lee dinámicamente las columnas.
+        $meta = $stmt->result_metadata();
+        if (!$meta) {
+            return [];
+        }
+
+        $fields = $meta->fetch_fields();
+        $row = [];
+        $bind = [];
+        foreach ($fields as $field) {
+            $row[$field->name] = null;
+            $bind[] = &$row[$field->name];
+        }
+
+        call_user_func_array([$stmt, 'bind_result'], $bind);
+
         $rows = [];
-        while ($row = $result->fetch_assoc()) {
-            $rows[] = $row;
+        while ($stmt->fetch()) {
+            $copy = [];
+            foreach ($row as $k => $v) {
+                $copy[$k] = $v;
+            }
+            $rows[] = $copy;
         }
         return $rows;
+    } catch (mysqli_sql_exception $e) {
+        db_exception_response($e);
     }
-
-    // Fallback (por si get_result no existe). Lee dinámicamente las columnas.
-    $meta = $stmt->result_metadata();
-    if (!$meta) {
-        return [];
-    }
-
-    $fields = $meta->fetch_fields();
-    $row = [];
-    $bind = [];
-    foreach ($fields as $field) {
-        $row[$field->name] = null;
-        $bind[] = &$row[$field->name];
-    }
-
-    call_user_func_array([$stmt, 'bind_result'], $bind);
-
-    $rows = [];
-    while ($stmt->fetch()) {
-        $copy = [];
-        foreach ($row as $k => $v) {
-            $copy[$k] = $v;
-        }
-        $rows[] = $copy;
-    }
-    return $rows;
+    return [];
 }
 
 function db_fetch_one_assoc(mysqli_stmt $stmt): ?array
@@ -177,7 +227,7 @@ function db_fetch_one_assoc(mysqli_stmt $stmt): ?array
 
 function fetch_user_by_id(mysqli $conn, int $userId): ?array
 {
-    $stmt = db_prepare($conn, 'SELECT id, username, display_name, email, created_at FROM users WHERE id = ? LIMIT 1');
+    $stmt = db_prepare($conn, 'SELECT id, username, display_name, email, avatar_file, created_at FROM users WHERE id = ? LIMIT 1');
     db_bind_and_execute($stmt, 'i', [$userId]);
     $row = db_fetch_one_assoc($stmt);
     $stmt->close();

@@ -3,6 +3,9 @@
 const THEME_STORAGE_KEY = "mensajeria_theme";
 const STRUCTURED_PREFIX = "@msg:";
 
+const PINNED_STORAGE_PREFIX = "mensajeria_pinned_chats:";
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB
+
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (además del límite de PHP/Apache).
 
 const EMOJIS = [
@@ -69,6 +72,7 @@ const state = {
   bootErrorShown: false,
   pendingFile: null,
   isSending: false,
+  pinnedChats: new Set(),
 };
 
 function $(id) {
@@ -104,6 +108,57 @@ function currentTheme() {
 function applyTheme(theme) {
   const normalized = theme === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = normalized;
+}
+
+function pinnedStorageKey(userId) {
+  const id = Number(userId);
+  if (!Number.isFinite(id) || id <= 0) return `${PINNED_STORAGE_PREFIX}0`;
+  return `${PINNED_STORAGE_PREFIX}${id}`;
+}
+
+function loadPinnedChats(userId) {
+  try {
+    const raw = localStorage.getItem(pinnedStorageKey(userId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+
+    const ids = parsed
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    return new Set(ids);
+  } catch {
+    return new Set();
+  }
+}
+
+function savePinnedChats(userId, pinnedSet) {
+  try {
+    localStorage.setItem(pinnedStorageKey(userId), JSON.stringify(Array.from(pinnedSet || [])));
+  } catch {
+    // ignore
+  }
+}
+
+function isChatPinned(contactId) {
+  const id = Number(contactId);
+  if (!Number.isFinite(id) || id <= 0) return false;
+  return Boolean(state.pinnedChats?.has(id));
+}
+
+function togglePinnedChat(contactId) {
+  if (!state.me?.id) return false;
+  const id = Number(contactId);
+  if (!Number.isFinite(id) || id <= 0) return false;
+
+  const next = new Set(state.pinnedChats || []);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+
+  state.pinnedChats = next;
+  savePinnedChats(state.me.id, next);
+  renderContacts();
+  return next.has(id);
 }
 
 function initTheme() {
@@ -346,6 +401,39 @@ function attachmentUrl(messageId) {
   return `api/attachment.php?m=${encodeURIComponent(messageId)}`;
 }
 
+function avatarUrl(user) {
+  if (!user || !user.avatar) return "";
+  const id = Number(user.id);
+  if (!Number.isFinite(id) || id <= 0) return "";
+  const v = String(user.avatar);
+  return `api/avatar.php?u=${encodeURIComponent(id)}&v=${encodeURIComponent(v)}`;
+}
+
+function applyAvatar(el, user) {
+  if (!el) return;
+
+  const name = user?.display_name || user?.username || "";
+  const fallback = initialFor(name);
+  const url = avatarUrl(user);
+
+  if (url) {
+    el.textContent = "";
+    el.style.backgroundImage = `url(\"${url}\")`;
+    el.style.backgroundSize = "cover";
+    el.style.backgroundPosition = "center";
+    el.style.backgroundRepeat = "no-repeat";
+    el.style.color = "transparent";
+    return;
+  }
+
+  el.style.backgroundImage = "";
+  el.style.backgroundSize = "";
+  el.style.backgroundPosition = "";
+  el.style.backgroundRepeat = "";
+  el.style.color = "";
+  el.textContent = fallback;
+}
+
 function previewForBody(body) {
   const parsed = parseMessageBody(body);
   if (parsed.t === "sticker") return "Sticker";
@@ -376,9 +464,20 @@ async function api(path, options = {}) {
     },
   });
 
-  const data = await res.json().catch(() => null);
+  const raw = await res.text();
+  let data = null;
+  if (raw) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = null;
+    }
+  }
+
   if (!res.ok || !data || data.ok === false) {
-    const msg = data?.error || `Error HTTP ${res.status}`;
+    const cleaned = raw ? raw.replace(/<\/?[^>]+(>|$)/g, " ").replace(/\s+/g, " ").trim() : "";
+    const snippet = cleaned ? cleaned.slice(0, 180) : "";
+    const msg = data?.error || (snippet ? snippet : `Error HTTP ${res.status}`);
     throw new Error(msg);
   }
   return data;
@@ -419,7 +518,14 @@ function renderContacts() {
     return hay.includes(q);
   });
 
+  const pinned = [];
+  const unpinned = [];
   for (const c of filtered) {
+    (isChatPinned(c.id) ? pinned : unpinned).push(c);
+  }
+  const ordered = pinned.concat(unpinned);
+
+  for (const c of ordered) {
     const item = document.createElement("div");
     item.className = `contact${c.id === state.activeContactId ? " is-active" : ""}`;
     item.setAttribute("role", "listitem");
@@ -427,7 +533,7 @@ function renderContacts() {
 
     const avatar = document.createElement("div");
     avatar.className = "avatar";
-    avatar.textContent = initialFor(c.display_name || c.username);
+    applyAvatar(avatar, c);
 
     const meta = document.createElement("div");
     const name = document.createElement("div");
@@ -445,6 +551,16 @@ function renderContacts() {
     meta.appendChild(preview);
 
     const right = document.createElement("div");
+    right.className = "contact-right";
+
+    if (isChatPinned(c.id)) {
+      const pin = document.createElement("div");
+      pin.className = "pin-indicator";
+      pin.textContent = "📌";
+      pin.title = "Chat fijado";
+      right.appendChild(pin);
+    }
+
     if (c.unseen_count > 0) {
       const badge = document.createElement("div");
       badge.className = "badge";
@@ -586,7 +702,14 @@ function renderMessages(messages) {
 function setChatHeader(contact) {
   $("chatName").textContent = contact.display_name || contact.username;
   $("chatUsername").textContent = `@${contact.username}`;
-  $("chatAvatar").textContent = initialFor(contact.display_name || contact.username);
+  applyAvatar($("chatAvatar"), contact);
+}
+
+function refreshActiveChatHeader() {
+  if (!state.activeContactId) return;
+  const contact = state.contacts.find((c) => c.id === state.activeContactId);
+  if (!contact) return;
+  setChatHeader(contact);
 }
 
 function setChatVisible(visible) {
@@ -635,12 +758,230 @@ function bindScrollTracking() {
   });
 }
 
+function bindSingleMediaPlayback() {
+  let activeAudio = null;
+  let activeVideo = null;
+
+  const pauseSafely = (media) => {
+    if (!media) return;
+    try {
+      if (!media.paused) media.pause();
+    } catch {
+      // ignore
+    }
+  };
+
+  const onPlay = (e) => {
+    const media = e.target;
+    if (!(media instanceof HTMLMediaElement)) return;
+
+    if (media.tagName === "AUDIO") {
+      if (activeAudio && activeAudio !== media) pauseSafely(activeAudio);
+      if (activeVideo && activeVideo !== media) pauseSafely(activeVideo);
+      activeAudio = media;
+      return;
+    }
+
+    if (media.tagName === "VIDEO") {
+      if (activeVideo && activeVideo !== media) pauseSafely(activeVideo);
+      if (activeAudio && activeAudio !== media) pauseSafely(activeAudio);
+      activeVideo = media;
+    }
+  };
+
+  const onStop = (e) => {
+    const media = e.target;
+    if (!(media instanceof HTMLMediaElement)) return;
+    if (media === activeAudio) activeAudio = null;
+    if (media === activeVideo) activeVideo = null;
+  };
+
+  // `play/pause/ended` no burbujean: usamos captura para delegar globalmente.
+  document.addEventListener("play", onPlay, true);
+  document.addEventListener("pause", onStop, true);
+  document.addEventListener("ended", onStop, true);
+}
+
+async function clearChatWith(contactId) {
+  if (!state.me?.id) return;
+  const id = Number(contactId);
+  if (!Number.isFinite(id) || id <= 0) return;
+
+  const contact = state.contacts.find((c) => c.id === id) || null;
+  const label = contact ? (contact.display_name || contact.username) : "este chat";
+
+  const confirm = await swalFire({
+    icon: "warning",
+    title: "Vaciar chat",
+    text: `¿Seguro que quieres borrar todos los mensajes con ${label}?`,
+    showCancelButton: true,
+    confirmButtonText: "Sí, vaciar",
+    cancelButtonText: "Cancelar",
+  });
+
+  if (!confirm?.isConfirmed) return;
+
+  await api("api/clear_chat.php", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ with: id }),
+  });
+
+  if (state.activeContactId === id) {
+    $("messages").innerHTML = "";
+    state.lastMessageId = null;
+    state.isAtBottom = true;
+  }
+
+  await refreshContacts();
+}
+
+function bindChatMenu() {
+  const btn = $("chatMenuBtn");
+  if (!btn) return;
+
+  btn.addEventListener("click", async () => {
+    if (!state.activeContactId) return;
+
+    const contact = state.contacts.find((c) => c.id === state.activeContactId) || null;
+    if (!contact) return;
+
+    const pinned = isChatPinned(contact.id);
+    const res = await swalFire({
+      title: "Opciones del chat",
+      text: contact.display_name || contact.username,
+      showCancelButton: true,
+      cancelButtonText: "Cerrar",
+      showDenyButton: true,
+      denyButtonText: pinned ? "Quitar fijo" : "Fijar chat",
+      confirmButtonText: "Vaciar chat",
+    });
+
+    if (res?.isConfirmed) {
+      await clearChatWith(contact.id);
+    } else if (res?.isDenied) {
+      togglePinnedChat(contact.id);
+    }
+  });
+}
+
+function validateAvatarFile(file) {
+  if (!file) return { ok: false, error: "Archivo inválido" };
+  if (!Number.isFinite(file.size) || file.size <= 0) return { ok: false, error: "La imagen está vacía" };
+  if (file.size > MAX_AVATAR_BYTES) return { ok: false, error: "La imagen supera el límite (5 MB)" };
+
+  const type = String(file.type || "").toLowerCase();
+  if (!type || !type.startsWith("image/")) return { ok: false, error: "Solo se permiten imágenes" };
+  if (type === "image/svg+xml") return { ok: false, error: "Por seguridad, SVG no está permitido" };
+
+  return { ok: true };
+}
+
+function normalizeSingleFile(value) {
+  if (!value) return null;
+  if (value instanceof File) return value;
+  if (Array.isArray(value) && value[0] instanceof File) return value[0];
+  return null;
+}
+
+async function uploadProfilePhoto(file) {
+  const verdict = validateAvatarFile(file);
+  if (!verdict.ok) {
+    await showInfoAlert("Foto inválida", verdict.error);
+    return false;
+  }
+
+  const fd = new FormData();
+  fd.set("file", file, file.name || "avatar");
+  await api("api/profile_photo.php", { method: "POST", body: fd });
+  await refreshContacts();
+  return true;
+}
+
+async function deleteProfilePhoto() {
+  await api("api/profile_photo.php", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "delete" }),
+  });
+  await refreshContacts();
+}
+
+async function openSettingsDialog() {
+  if (!state.me) return;
+
+  const hasAvatar = Boolean(state.me.avatar);
+  const res = await swalFire({
+    title: "Ajustes",
+    text: "Foto de perfil",
+    showCancelButton: true,
+    cancelButtonText: "Cerrar",
+    showDenyButton: hasAvatar,
+    denyButtonText: "Borrar foto",
+    confirmButtonText: hasAvatar ? "Cambiar foto" : "Agregar foto",
+  });
+
+  if (res?.isConfirmed) {
+    const pick = await swalFire({
+      title: hasAvatar ? "Cambiar foto" : "Agregar foto",
+      input: "file",
+      inputAttributes: {
+        accept: "image/*",
+        "aria-label": "Selecciona una imagen",
+      },
+      showCancelButton: true,
+      confirmButtonText: "Guardar",
+      cancelButtonText: "Cancelar",
+    });
+
+    if (!pick?.isConfirmed) return;
+    const file = normalizeSingleFile(pick.value);
+    if (!file) return;
+
+    try {
+      await uploadProfilePhoto(file);
+      await swalFire({ icon: "success", title: "Listo", text: "Foto de perfil actualizada" });
+    } catch (err) {
+      await showErrorAlert("No se pudo guardar", errorMessage(err, "No se pudo actualizar la foto"));
+    }
+    return;
+  }
+
+  if (res?.isDenied) {
+    const confirm = await swalFire({
+      icon: "warning",
+      title: "Borrar foto",
+      text: "¿Seguro que quieres borrar tu foto de perfil?",
+      showCancelButton: true,
+      confirmButtonText: "Sí, borrar",
+      cancelButtonText: "Cancelar",
+    });
+
+    if (!confirm?.isConfirmed) return;
+
+    try {
+      await deleteProfilePhoto();
+      await swalFire({ icon: "success", title: "Listo", text: "Foto de perfil borrada" });
+    } catch (err) {
+      await showErrorAlert("No se pudo borrar", errorMessage(err, "No se pudo borrar la foto"));
+    }
+  }
+}
+
+function bindSettings() {
+  const btn = $("settingsBtn");
+  if (!btn) return;
+  btn.addEventListener("click", () => openSettingsDialog());
+}
+
 async function refreshContacts() {
   const data = await api("api/contacts.php");
   state.me = data.me;
   state.contacts = data.contacts || [];
+  state.pinnedChats = loadPinnedChats(state.me?.id);
   $("meLabel").textContent = `${state.me.display_name} (@${state.me.username})`;
   renderContacts();
+  refreshActiveChatHeader();
 }
 
 async function openChat(contactId) {
@@ -958,6 +1299,7 @@ function bindAuth() {
       state.contacts = [];
       state.activeContactId = null;
       state.lastMessageId = null;
+      state.pinnedChats = new Set();
       setChatVisible(false);
       showAuth("");
       resetAuthForms();
@@ -993,6 +1335,9 @@ async function boot() {
     bindAuth();
     bindComposer();
     bindScrollTracking();
+    bindSingleMediaPlayback();
+    bindChatMenu();
+    bindSettings();
     state.initialized = true;
   }
 

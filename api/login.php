@@ -14,7 +14,7 @@ if ($login === '' || $password === '') {
     error_response('Login y contraseña son requeridos', 422);
 }
 
-$stmt = db_prepare($conn, 'SELECT id, username, display_name, email, created_at, password_hash FROM users WHERE username = ? OR email = ? LIMIT 1');
+$stmt = db_prepare($conn, 'SELECT id, username, display_name, email, avatar_file, created_at, password_hash FROM users WHERE username = ? OR email = ? LIMIT 1');
 db_bind_and_execute($stmt, 'ss', [$login, $login]);
 $row = db_fetch_one_assoc($stmt);
 $stmt->close();

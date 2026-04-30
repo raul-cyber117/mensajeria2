@@ -18,6 +18,10 @@ Interfaz tipo “Messenger” con:
 3. Importa `schema.sql` (crea la BD `bd_usuarios` y recrea las tablas).
 4. Si tu MySQL no usa `root` sin contraseña (o tu BD no se llama `bd_usuarios`), edita `conexion_db.php`.
 
+> Si ya tenías la BD creada y no quieres reimportar, agrega las columnas nuevas para foto de perfil:
+>
+> `ALTER TABLE users ADD COLUMN avatar_file VARCHAR(255) NULL DEFAULT NULL, ADD COLUMN avatar_mime VARCHAR(80) NULL DEFAULT NULL;`
+
 ## Uso
 1. Abre: `http://localhost/mensajeria/`
 2. Crea al menos **2 cuentas** (para poder chatear).
@@ -32,6 +36,8 @@ Interfaz tipo “Messenger” con:
 ## UI
 - Botón “ojo”: mostrar/ocultar contraseña.
 - Botón “luna/sol”: cambiar entre tema claro y oscuro (se guarda en `localStorage`).
+- Botón “ajustes”: agregar/cambiar/borrar foto de perfil.
+- Chat: menú “3 puntos” para vaciar chat y fijar chat (se guarda en `localStorage`).
 - Composer: emojis, stickers y adjuntos (fotos/documentos/video/audio).
 - Alertas: SweetAlert2 (cargado desde CDN en `index.html`). Si lo quieres 100% offline, descarga SweetAlert2 y reemplaza los `<script>/<link>` del CDN por archivos locales.
 
@@ -44,3 +50,6 @@ Interfaz tipo “Messenger” con:
 - `api/messages.php?with=ID[&after=ID]` (GET)
 - `api/send.php` (POST JSON) `{ to, body }` o (POST multipart/form-data) `to`, `body` y `file`
 - `api/attachment.php?m=ID` (GET) devuelve el adjunto del mensaje (requiere sesión)
+- `api/avatar.php?u=ID` (GET) devuelve la foto de perfil (requiere sesión)
+- `api/profile_photo.php` (POST multipart) `file` para subir/cambiar foto, o (POST JSON) `{ action: "delete" }`
+- `api/clear_chat.php` (POST JSON) `{ with: ID }` vacía el chat (requiere sesión)

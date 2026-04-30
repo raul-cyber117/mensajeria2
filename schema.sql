@@ -17,6 +17,8 @@ CREATE TABLE users (
   display_name VARCHAR(60) NOT NULL,
   email VARCHAR(255) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  avatar_file VARCHAR(255) NULL DEFAULT NULL,
+  avatar_mime VARCHAR(80) NULL DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uniq_users_username (username),
@@ -37,4 +39,3 @@ CREATE TABLE messages (
   INDEX idx_messages_recipient_sender_created (recipient_id, sender_id, created_at),
   INDEX idx_messages_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
--

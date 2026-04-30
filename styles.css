@@ -375,6 +375,18 @@ textarea:focus {
   background: rgba(24, 119, 242, 0.11);
 }
 
+.contact-right {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.pin-indicator {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
 .avatar {
   width: 42px;
   height: 42px;
@@ -467,12 +479,22 @@ textarea:focus {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .chat-user {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .chat-user-meta {

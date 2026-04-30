@@ -108,9 +108,7 @@ if ($status === 206) {
 }
 header('Content-Length: ' . $length);
 
-while (ob_get_level() > 0) {
-    ob_end_clean();
-}
+clear_output_buffers();
 
 $fp = fopen($path, 'rb');
 if ($fp === false) {
@@ -137,4 +135,3 @@ while ($remaining > 0 && !feof($fp)) {
 }
 fclose($fp);
 exit;
-
