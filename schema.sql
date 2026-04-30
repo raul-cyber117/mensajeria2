@@ -37,3 +37,4 @@ CREATE TABLE messages (
   INDEX idx_messages_recipient_sender_created (recipient_id, sender_id, created_at),
   INDEX idx_messages_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-

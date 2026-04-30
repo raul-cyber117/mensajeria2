@@ -1,6 +1,62 @@
 /* global fetch, Swal */
 
 const THEME_STORAGE_KEY = "mensajeria_theme";
+const STRUCTURED_PREFIX = "@msg:";
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (además del límite de PHP/Apache).
+
+const EMOJIS = [
+  "😀",
+  "😁",
+  "😂",
+  "🤣",
+  "😊",
+  "😍",
+  "😘",
+  "😎",
+  "🤔",
+  "😅",
+  "😭",
+  "😡",
+  "👍",
+  "👎",
+  "🙏",
+  "👏",
+  "🔥",
+  "🎉",
+  "❤️",
+  "✨",
+  "⭐",
+  "☕",
+  "🍕",
+  "🎶",
+  "⚽",
+  "🎮",
+  "📷",
+  "📎",
+  "✅",
+  "❌",
+  "🚀",
+  "🌈",
+  "🐱",
+  "🐶",
+  "🙌",
+  "😴",
+  "😮",
+  "🥳",
+];
+
+const STICKERS = [
+  { id: "party", label: "Fiesta" },
+  { id: "love", label: "Amor" },
+  { id: "cool", label: "Cool" },
+  { id: "lol", label: "Risa" },
+  { id: "wow", label: "Wow" },
+  { id: "hi", label: "Hola" },
+  { id: "sad", label: "Triste" },
+  { id: "fire", label: "Fuego" },
+  { id: "ok", label: "OK" },
+];
 
 const state = {
   me: null,
@@ -11,10 +67,34 @@ const state = {
   isAtBottom: true,
   initialized: false,
   bootErrorShown: false,
+  pendingFile: null,
+  isSending: false,
 };
 
 function $(id) {
   return document.getElementById(id);
+}
+
+function resetAuthForms() {
+  const resetForm = (form) => {
+    if (!form) return;
+    form.reset();
+
+    // Si el usuario dejó visible la contraseña, vuelve a "password" y resetea el botón.
+    form.querySelectorAll("[data-password-toggle]").forEach((btn) => {
+      btn.classList.remove("is-on");
+      btn.setAttribute("aria-label", "Mostrar contraseña");
+      btn.setAttribute("title", "Mostrar contraseña");
+
+      const wrapper = btn.closest(".input-with-btn");
+      const input = wrapper?.querySelector("input");
+      if (input) input.type = "password";
+    });
+  };
+
+  resetForm($("loginForm"));
+  resetForm($("registerForm"));
+  $("authError").textContent = "";
 }
 
 function currentTheme() {
@@ -129,6 +209,164 @@ function formatTime(iso) {
   }
 }
 
+function formatBytes(bytes) {
+  const num = Number(bytes);
+  if (!Number.isFinite(num) || num <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const exp = Math.min(Math.floor(Math.log(num) / Math.log(1024)), units.length - 1);
+  const value = num / 1024 ** exp;
+  const digits = exp === 0 ? 0 : value >= 10 ? 1 : 2;
+  return `${value.toFixed(digits)} ${units[exp]}`;
+}
+
+function encodeStructured(payload) {
+  return `${STRUCTURED_PREFIX}${JSON.stringify(payload)}`;
+}
+
+function insertAtCursor(textarea, text) {
+  const el = textarea;
+  if (!el) return;
+  el.focus();
+
+  const start = typeof el.selectionStart === "number" ? el.selectionStart : el.value.length;
+  const end = typeof el.selectionEnd === "number" ? el.selectionEnd : el.value.length;
+  if (typeof el.setRangeText === "function") {
+    el.setRangeText(text, start, end, "end");
+  } else {
+    const before = el.value.slice(0, start);
+    const after = el.value.slice(end);
+    el.value = `${before}${text}${after}`;
+  }
+  el.dispatchEvent(new Event("input"));
+}
+
+function isAllowedAttachment(file) {
+  if (!file) return { ok: false, error: "Archivo inválido" };
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return { ok: false, error: `El archivo supera el límite (${formatBytes(MAX_UPLOAD_BYTES)})` };
+  }
+
+  const name = String(file.name || "").toLowerCase();
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  const type = String(file.type || "").toLowerCase();
+
+  if (type.startsWith("image/")) {
+    if (type === "image/svg+xml") return { ok: false, error: "Por seguridad, SVG no está permitido" };
+    return { ok: true };
+  }
+  if (type.startsWith("video/")) return { ok: true };
+  if (type.startsWith("audio/")) return { ok: true };
+
+  const docs = new Set(["pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx"]);
+  if (ext && docs.has(ext)) return { ok: true };
+
+  return { ok: false, error: "Tipo de archivo no permitido (solo fotos, documentos, video y audio)" };
+}
+
+function buildEmojiPicker(container, onPick) {
+  container.innerHTML = "";
+  const grid = document.createElement("div");
+  grid.className = "emoji-grid";
+
+  for (const emoji of EMOJIS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "emoji-btn";
+    btn.textContent = emoji;
+    btn.addEventListener("click", () => onPick(emoji));
+    grid.appendChild(btn);
+  }
+
+  container.appendChild(grid);
+}
+
+function buildStickerPicker(container, onPick) {
+  container.innerHTML = "";
+  const grid = document.createElement("div");
+  grid.className = "sticker-grid";
+
+  for (const st of STICKERS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sticker-btn";
+    btn.setAttribute("title", st.label);
+    btn.setAttribute("aria-label", st.label);
+
+    const img = document.createElement("img");
+    img.src = `stickers/${encodeURIComponent(st.id)}.svg`;
+    img.alt = st.label;
+    btn.appendChild(img);
+
+    btn.addEventListener("click", () => onPick(st.id));
+    grid.appendChild(btn);
+  }
+
+  container.appendChild(grid);
+}
+
+function parseMessageBody(body) {
+  const raw = String(body ?? "");
+  if (!raw.startsWith(STRUCTURED_PREFIX)) {
+    return { t: "text", text: raw };
+  }
+
+  try {
+    const payload = JSON.parse(raw.slice(STRUCTURED_PREFIX.length));
+    if (!payload || typeof payload !== "object") {
+      return { t: "text", text: raw };
+    }
+
+    const t = String(payload.t || "");
+    if (t === "sticker") {
+      return { t: "sticker", id: String(payload.id || "") };
+    }
+    if (t === "file") {
+      return {
+        t: "file",
+        p: String(payload.p || ""),
+        n: String(payload.n || "archivo"),
+        m: String(payload.m || ""),
+        s: Number(payload.s || 0),
+        c: String(payload.c || ""),
+      };
+    }
+
+    return { t: "text", text: raw };
+  } catch {
+    return { t: "text", text: raw };
+  }
+}
+
+function stickerMeta(id) {
+  const key = String(id || "");
+  return STICKERS.find((s) => s.id === key) || null;
+}
+
+function attachmentUrl(messageId) {
+  return `api/attachment.php?m=${encodeURIComponent(messageId)}`;
+}
+
+function previewForBody(body) {
+  const parsed = parseMessageBody(body);
+  if (parsed.t === "sticker") return "Sticker";
+  if (parsed.t === "file") {
+    const mime = String(parsed.m || "").toLowerCase();
+    const name = String(parsed.n || "archivo");
+    const caption = String(parsed.c || "").trim();
+
+    let icon = "📎";
+    if (mime.startsWith("image/")) icon = "📷";
+    else if (mime.startsWith("video/")) icon = "🎞️";
+    else if (mime.startsWith("audio/")) icon = "🎵";
+    else if (mime === "application/pdf") icon = "📄";
+
+    const base = `${icon} ${name}`;
+    if (!caption) return base;
+    return `${base} — ${escapePreview(caption)}`;
+  }
+  return escapePreview(parsed.text);
+}
+
 async function api(path, options = {}) {
   const res = await fetch(path, {
     credentials: "same-origin",
@@ -199,7 +437,7 @@ function renderContacts() {
     preview.className = "contact-preview";
     if (c.last_message?.body) {
       const you = c.last_message.sender_id === state.me?.id ? "Tú: " : "";
-      preview.textContent = `${you}${escapePreview(c.last_message.body)}`;
+      preview.textContent = `${you}${previewForBody(c.last_message.body)}`;
     } else {
       preview.textContent = "Sin mensajes";
     }
@@ -233,7 +471,107 @@ function renderMessages(messages) {
 
     const bubble = document.createElement("div");
     bubble.className = `bubble ${isOut ? "out" : "in"}`;
-    bubble.textContent = m.body;
+
+    const parsed = parseMessageBody(m.body);
+    if (parsed.t === "text") {
+      bubble.textContent = parsed.text;
+    } else if (parsed.t === "sticker") {
+      const meta = stickerMeta(parsed.id);
+      bubble.classList.add("is-media", "is-sticker");
+      if (!meta) {
+        bubble.textContent = "Sticker";
+      } else {
+        const img = document.createElement("img");
+        img.className = "sticker-img";
+        img.src = `stickers/${encodeURIComponent(meta.id)}.svg`;
+        img.alt = meta.label;
+        bubble.appendChild(img);
+        img.addEventListener("load", () => {
+          if (state.isAtBottom) scrollMessagesToBottom();
+        });
+      }
+    } else if (parsed.t === "file") {
+      bubble.classList.add("is-media");
+      const url = attachmentUrl(m.id);
+      const mime = String(parsed.m || "").toLowerCase();
+      const name = String(parsed.n || "archivo");
+      const caption = String(parsed.c || "").trim();
+
+      if (mime.startsWith("image/")) {
+        const link = document.createElement("a");
+        link.className = "media-link";
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener";
+
+        const img = document.createElement("img");
+        img.className = "media-image";
+        img.src = url;
+        img.alt = name;
+        img.loading = "lazy";
+        link.appendChild(img);
+
+        bubble.appendChild(link);
+        img.addEventListener("load", () => {
+          if (state.isAtBottom) scrollMessagesToBottom();
+        });
+      } else if (mime.startsWith("video/")) {
+        const video = document.createElement("video");
+        video.className = "media-video";
+        video.controls = true;
+        video.preload = "metadata";
+        video.src = url;
+        bubble.appendChild(video);
+        video.addEventListener("loadedmetadata", () => {
+          if (state.isAtBottom) scrollMessagesToBottom();
+        });
+      } else if (mime.startsWith("audio/")) {
+        const audio = document.createElement("audio");
+        audio.className = "media-audio";
+        audio.controls = true;
+        audio.preload = "none";
+        audio.src = url;
+        bubble.appendChild(audio);
+      } else {
+        const card = document.createElement("a");
+        card.className = "file-card";
+        card.href = url;
+        card.target = "_blank";
+        card.rel = "noopener";
+
+        const icon = document.createElement("div");
+        icon.className = "file-icon";
+        icon.textContent = mime === "application/pdf" ? "📄" : "📎";
+
+        const meta = document.createElement("div");
+        meta.className = "file-meta";
+
+        const title = document.createElement("div");
+        title.className = "file-name";
+        title.textContent = name;
+
+        const info = document.createElement("div");
+        info.className = "file-info";
+        const sizeText = Number.isFinite(parsed.s) && parsed.s > 0 ? formatBytes(parsed.s) : "";
+        info.textContent = sizeText ? `${sizeText}${mime ? ` • ${mime}` : ""}` : mime;
+
+        meta.appendChild(title);
+        meta.appendChild(info);
+        card.appendChild(icon);
+        card.appendChild(meta);
+
+        bubble.appendChild(card);
+      }
+
+      if (caption) {
+        const cap = document.createElement("div");
+        cap.className = "media-caption";
+        cap.textContent = caption;
+        bubble.appendChild(cap);
+      }
+    } else {
+      bubble.textContent = String(m.body ?? "");
+    }
 
     const time = document.createElement("div");
     time.className = "bubble-time";
@@ -334,6 +672,52 @@ async function openChat(contactId) {
 function bindComposer() {
   const input = $("composerInput");
   const form = $("composerForm");
+  const sendBtn = form.querySelector('button[type="submit"]');
+  const emojiBtn = $("emojiBtn");
+  const stickerBtn = $("stickerBtn");
+  const attachBtn = $("attachBtn");
+  const attachInput = $("attachInput");
+  const attachChip = $("attachChip");
+  const attachChipName = $("attachChipName");
+  const attachChipInfo = $("attachChipInfo");
+  const attachRemoveBtn = $("attachRemoveBtn");
+  const emojiPicker = $("emojiPicker");
+  const stickerPicker = $("stickerPicker");
+
+  const closePickers = () => {
+    emojiPicker.classList.add("is-hidden");
+    stickerPicker.classList.add("is-hidden");
+  };
+
+  const togglePicker = (picker) => {
+    const willShow = picker.classList.contains("is-hidden");
+    closePickers();
+    picker.classList.toggle("is-hidden", !willShow);
+  };
+
+  const setComposerEnabled = (enabled) => {
+    const disabled = !enabled;
+    input.disabled = disabled;
+    if (sendBtn) sendBtn.disabled = disabled;
+    if (emojiBtn) emojiBtn.disabled = disabled;
+    if (stickerBtn) stickerBtn.disabled = disabled;
+    if (attachBtn) attachBtn.disabled = disabled;
+    if (attachInput) attachInput.disabled = disabled;
+    if (attachRemoveBtn) attachRemoveBtn.disabled = disabled;
+  };
+
+  const updateAttachChip = () => {
+    const file = state.pendingFile;
+    const has = Boolean(file);
+    attachChip.classList.toggle("is-hidden", !has);
+    if (!has) return;
+
+    attachChipName.textContent = file.name || "Archivo";
+    const info = [];
+    info.push(formatBytes(file.size));
+    if (file.type) info.push(file.type);
+    attachChipInfo.textContent = info.join(" • ");
+  };
 
   const autoGrow = () => {
     input.style.height = "auto";
@@ -342,18 +726,27 @@ function bindComposer() {
   input.addEventListener("input", autoGrow);
   autoGrow();
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const text = String(input.value ?? "").trim();
-    if (!text || !state.activeContactId) return;
-    input.value = "";
-    input.dispatchEvent(new Event("input"));
+  buildEmojiPicker(emojiPicker, (emoji) => {
+    insertAtCursor(input, emoji);
+    closePickers();
+  });
 
+  buildStickerPicker(stickerPicker, async (stickerId) => {
+    closePickers();
+    if (!state.activeContactId) {
+      await showInfoAlert("Selecciona un chat", "Elige un usuario para enviar stickers.");
+      return;
+    }
+    if (state.isSending) return;
+
+    state.isSending = true;
+    setComposerEnabled(false);
     try {
+      const body = encodeStructured({ t: "sticker", id: stickerId });
       const data = await api("api/send.php", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: state.activeContactId, body: text }),
+        body: JSON.stringify({ to: state.activeContactId, body }),
       });
       const msg = data.message;
       renderMessages([msg]);
@@ -362,11 +755,116 @@ function bindComposer() {
       state.isAtBottom = true;
       await refreshContacts();
     } catch (err) {
-      // Si falló, restaura el texto para no perderlo.
-      input.value = text;
-      input.dispatchEvent(new Event("input"));
-      const msg = errorMessage(err, "No se pudo enviar el mensaje");
+      const msg = errorMessage(err, "No se pudo enviar el sticker");
       await showErrorAlert("No se pudo enviar", msg);
+    } finally {
+      state.isSending = false;
+      setComposerEnabled(true);
+    }
+  });
+
+  emojiBtn.addEventListener("click", () => togglePicker(emojiPicker));
+  stickerBtn.addEventListener("click", () => togglePicker(stickerPicker));
+
+  attachBtn.addEventListener("click", () => {
+    closePickers();
+    attachInput.click();
+  });
+
+  attachInput.addEventListener("change", async () => {
+    const file = attachInput.files?.[0] || null;
+    if (!file) return;
+
+    const verdict = isAllowedAttachment(file);
+    if (!verdict.ok) {
+      state.pendingFile = null;
+      attachInput.value = "";
+      updateAttachChip();
+      await showInfoAlert("Adjunto", verdict.error);
+      return;
+    }
+
+    state.pendingFile = file;
+    updateAttachChip();
+  });
+
+  attachRemoveBtn.addEventListener("click", () => {
+    state.pendingFile = null;
+    attachInput.value = "";
+    updateAttachChip();
+  });
+
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (form.contains(target)) return;
+    closePickers();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    closePickers();
+  });
+
+  updateAttachChip();
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.activeContactId) return;
+    if (state.isSending) return;
+
+    const text = String(input.value ?? "").trim();
+    const file = state.pendingFile;
+    if (!text && !file) return;
+
+    closePickers();
+
+    const draftText = text;
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+
+    state.isSending = true;
+    setComposerEnabled(false);
+    try {
+      let data;
+      if (file) {
+        const verdict = isAllowedAttachment(file);
+        if (!verdict.ok) throw new Error(verdict.error);
+
+        const fd = new FormData();
+        fd.set("to", String(state.activeContactId));
+        fd.set("body", draftText);
+        fd.set("file", file, file.name);
+        data = await api("api/send.php", { method: "POST", body: fd });
+      } else {
+        data = await api("api/send.php", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to: state.activeContactId, body: draftText }),
+        });
+      }
+
+      const msg = data.message;
+      renderMessages([msg]);
+      state.lastMessageId = msg.id;
+      scrollMessagesToBottom();
+      state.isAtBottom = true;
+
+      if (file) {
+        state.pendingFile = null;
+        attachInput.value = "";
+        updateAttachChip();
+      }
+
+      await refreshContacts();
+    } catch (err) {
+      // Si falló, restaura el texto para no perderlo.
+      input.value = draftText;
+      input.dispatchEvent(new Event("input"));
+      const msg = errorMessage(err, file ? "No se pudo enviar el archivo" : "No se pudo enviar el mensaje");
+      await showErrorAlert("No se pudo enviar", msg);
+    } finally {
+      state.isSending = false;
+      setComposerEnabled(true);
     }
   });
 }
@@ -412,6 +910,7 @@ function bindAuth() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ login, password }),
       });
+      resetAuthForms();
       await boot();
     } catch (err) {
       const msg = errorMessage(err, "No se pudo iniciar sesión");
@@ -441,6 +940,7 @@ function bindAuth() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, displayName, email, password }),
       });
+      resetAuthForms();
       await boot();
     } catch (err) {
       const msg = errorMessage(err, "No se pudo registrar");
@@ -460,6 +960,25 @@ function bindAuth() {
       state.lastMessageId = null;
       setChatVisible(false);
       showAuth("");
+      resetAuthForms();
+      $("searchInput").value = "";
+
+      const composerInput = $("composerInput");
+      composerInput.value = "";
+      composerInput.dispatchEvent(new Event("input"));
+
+      state.pendingFile = null;
+      state.isSending = false;
+      const attachInput = $("attachInput");
+      if (attachInput) attachInput.value = "";
+      const attachChip = $("attachChip");
+      if (attachChip) attachChip.classList.add("is-hidden");
+      const attachChipName = $("attachChipName");
+      if (attachChipName) attachChipName.textContent = "";
+      const attachChipInfo = $("attachChipInfo");
+      if (attachChipInfo) attachChipInfo.textContent = "";
+      $("emojiPicker").classList.add("is-hidden");
+      $("stickerPicker").classList.add("is-hidden");
     }
   });
 

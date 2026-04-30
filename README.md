@@ -32,6 +32,7 @@ Interfaz tipo “Messenger” con:
 ## UI
 - Botón “ojo”: mostrar/ocultar contraseña.
 - Botón “luna/sol”: cambiar entre tema claro y oscuro (se guarda en `localStorage`).
+- Composer: emojis, stickers y adjuntos (fotos/documentos/video/audio).
 - Alertas: SweetAlert2 (cargado desde CDN en `index.html`). Si lo quieres 100% offline, descarga SweetAlert2 y reemplaza los `<script>/<link>` del CDN por archivos locales.
 
 ## Endpoints (referencia)
@@ -41,4 +42,5 @@ Interfaz tipo “Messenger” con:
 - `api/me.php` (GET)
 - `api/contacts.php` (GET)
 - `api/messages.php?with=ID[&after=ID]` (GET)
-- `api/send.php` (POST JSON) `{ to, body }`
+- `api/send.php` (POST JSON) `{ to, body }` o (POST multipart/form-data) `to`, `body` y `file`
+- `api/attachment.php?m=ID` (GET) devuelve el adjunto del mensaje (requiere sesión)

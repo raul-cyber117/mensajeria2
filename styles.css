@@ -521,6 +521,118 @@ textarea:focus {
   align-self: flex-end;
 }
 
+.bubble.is-media {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+}
+
+.bubble.is-media.out {
+  color: var(--text);
+}
+
+.media-link {
+  display: block;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  text-decoration: none;
+}
+
+.media-image {
+  display: block;
+  width: min(380px, 72vw);
+  max-width: 100%;
+  height: auto;
+}
+
+.media-video {
+  display: block;
+  width: min(380px, 72vw);
+  max-width: 100%;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: #000;
+}
+
+.media-audio {
+  width: min(380px, 72vw);
+  max-width: 100%;
+}
+
+.file-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  width: min(380px, 72vw);
+  max-width: 100%;
+}
+
+.file-card:hover {
+  background: var(--panel-soft);
+}
+
+.file-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 16px;
+  background: var(--panel-soft);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex: 0 0 auto;
+}
+
+.file-meta {
+  min-width: 0;
+}
+
+.file-name {
+  font-weight: 900;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-info {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.media-caption {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--bubble-border);
+  background: var(--bubble-in);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.25;
+  font-size: 14px;
+}
+
+.row.out .media-caption {
+  background: var(--primary);
+  color: #fff;
+}
+
+.sticker-img {
+  width: 172px;
+  height: auto;
+  display: block;
+}
+
 .bubble-time {
   font-size: 11px;
   color: var(--muted);
@@ -542,11 +654,31 @@ textarea:focus {
 
 .composer {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto 1fr auto;
   gap: 10px;
   padding: 12px;
   background: var(--panel);
   border-top: 1px solid var(--border);
+  align-items: end;
+  position: relative;
+}
+
+.composer-actions {
+  display: flex;
+  gap: 6px;
+  align-items: end;
+  padding-bottom: 2px;
+}
+
+.composer-file {
+  display: none;
+}
+
+.composer-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .composer-input {
@@ -555,6 +687,113 @@ textarea:focus {
   overflow: auto;
   border-radius: 18px;
   padding: 12px 14px;
+}
+
+.attach-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-soft);
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+
+.attach-chip-meta {
+  min-width: 0;
+}
+
+.attach-chip-name {
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attach-chip-info {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.attach-chip-remove {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+}
+
+.picker {
+  position: absolute;
+  bottom: 66px;
+  left: 12px;
+  z-index: 50;
+  width: min(340px, calc(100% - 24px));
+  max-height: 280px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 10px;
+}
+
+#stickerPicker {
+  width: min(420px, calc(100% - 24px));
+  max-height: 340px;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+.emoji-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.emoji-btn:hover {
+  background: var(--panel-soft);
+  border-color: var(--border);
+}
+
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.sticker-btn {
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+}
+
+.sticker-btn:hover {
+  background: var(--panel-soft);
+  border-color: var(--border);
+}
+
+.sticker-btn img {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
 }
 
 .btn-send {
