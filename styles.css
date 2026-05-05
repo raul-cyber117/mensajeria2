@@ -37,6 +37,7 @@
 html,
 body {
   height: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -52,10 +53,11 @@ body {
 
 /* Auth */
 .auth {
-  min-height: 100vh;
+  height: 100vh;
   display: grid;
   place-items: center;
   padding: 24px;
+  overflow: auto;
   background:
     radial-gradient(1200px 600px at 0% 0%, rgba(24, 119, 242, 0.18), transparent 60%),
     radial-gradient(900px 500px at 100% 0%, rgba(24, 119, 242, 0.12), transparent 55%),
@@ -206,6 +208,8 @@ textarea:focus {
   height: 100vh;
   display: grid;
   grid-template-columns: 360px 1fr;
+  grid-template-rows: 1fr;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -214,6 +218,8 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   min-width: 280px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar-top {
@@ -355,6 +361,8 @@ textarea:focus {
 .contacts {
   overflow: auto;
   padding: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .contact {
@@ -438,6 +446,8 @@ textarea:focus {
 .chat {
   display: flex;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .chat-empty {
@@ -471,8 +481,10 @@ textarea:focus {
 .chat-panel {
   flex: 1;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .chat-header {
@@ -519,6 +531,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
 }
 
 .bubble {

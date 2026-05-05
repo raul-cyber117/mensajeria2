@@ -907,7 +907,15 @@ async function deleteProfilePhoto() {
   await refreshContacts();
 }
 
-async function openSettingsDialog() {
+async function updateAccountSettings(payload) {
+  return api("api/account.php", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+async function openPhotoSettingsDialog() {
   if (!state.me) return;
 
   const hasAvatar = Boolean(state.me.avatar);
@@ -966,6 +974,187 @@ async function openSettingsDialog() {
       await showErrorAlert("No se pudo borrar", errorMessage(err, "No se pudo borrar la foto"));
     }
   }
+}
+
+async function openUsernameSettingsDialog() {
+  if (!state.me) return;
+
+  const res = await swalFire({
+    title: "Cambiar nombre de usuario",
+    input: "text",
+    inputValue: state.me.username || "",
+    inputAttributes: {
+      autocomplete: "username",
+      autocapitalize: "off",
+      autocorrect: "off",
+      spellcheck: "false",
+    },
+    inputValidator: (value) => {
+      const v = String(value ?? "").trim();
+      if (!/^[a-zA-Z0-9_.]{3,30}$/.test(v)) {
+        return "El usuario debe tener 3-30 caracteres (letras, números, _ o .)";
+      }
+    },
+    showCancelButton: true,
+    confirmButtonText: "Guardar",
+    cancelButtonText: "Cancelar",
+  });
+
+  if (!res?.isConfirmed) return;
+
+  const username = String(res.value ?? "").trim();
+  try {
+    await updateAccountSettings({ action: "username", username });
+    await refreshContacts();
+    await swalFire({ icon: "success", title: "Listo", text: "Nombre de usuario actualizado" });
+  } catch (err) {
+    await showErrorAlert("No se pudo guardar", errorMessage(err, "No se pudo actualizar el usuario"));
+  }
+}
+
+async function openDisplayNameSettingsDialog() {
+  if (!state.me) return;
+
+  const res = await swalFire({
+    title: "Apodo",
+    input: "text",
+    inputValue: state.me.display_name || "",
+    inputAttributes: {
+      autocomplete: "nickname",
+      maxlength: "60",
+    },
+    inputValidator: (value) => {
+      const v = String(value ?? "").trim();
+      if (v.length > 60) return "El apodo es demasiado largo (máx. 60)";
+    },
+    showCancelButton: true,
+    confirmButtonText: "Guardar",
+    cancelButtonText: "Cancelar",
+    footer: '<span class="hint">Si lo dejas vacío, se usará tu usuario.</span>',
+  });
+
+  if (!res?.isConfirmed) return;
+
+  const displayName = String(res.value ?? "").trim();
+  try {
+    await updateAccountSettings({ action: "displayName", displayName });
+    await refreshContacts();
+    await swalFire({ icon: "success", title: "Listo", text: "Apodo actualizado" });
+  } catch (err) {
+    await showErrorAlert("No se pudo guardar", errorMessage(err, "No se pudo actualizar el apodo"));
+  }
+}
+
+async function openEmailSettingsDialog() {
+  if (!state.me) return;
+
+  const res = await swalFire({
+    title: "Cambiar correo",
+    input: "email",
+    inputValue: state.me.email || "",
+    inputAttributes: {
+      autocomplete: "email",
+      maxlength: "255",
+    },
+    inputValidator: (value) => {
+      const v = String(value ?? "").trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+        return "Email inválido";
+      }
+    },
+    showCancelButton: true,
+    confirmButtonText: "Guardar",
+    cancelButtonText: "Cancelar",
+  });
+
+  if (!res?.isConfirmed) return;
+
+  const email = String(res.value ?? "").trim();
+  try {
+    await updateAccountSettings({ action: "email", email });
+    await refreshContacts();
+    await swalFire({ icon: "success", title: "Listo", text: "Correo actualizado" });
+  } catch (err) {
+    await showErrorAlert("No se pudo guardar", errorMessage(err, "No se pudo actualizar el correo"));
+  }
+}
+
+async function openPasswordSettingsDialog() {
+  if (!state.me) return;
+
+  const res = await swalFire({
+    title: "Cambiar contraseña",
+    html: `
+      <input id="pwCurrent" class="swal2-input" type="password" placeholder="Contraseña actual" autocomplete="current-password" />
+      <input id="pwNew" class="swal2-input" type="password" placeholder="Nueva contraseña (mín. 6)" autocomplete="new-password" />
+      <input id="pwNew2" class="swal2-input" type="password" placeholder="Confirmar nueva contraseña" autocomplete="new-password" />
+    `,
+    focusConfirm: false,
+    showCancelButton: true,
+    confirmButtonText: "Guardar",
+    cancelButtonText: "Cancelar",
+    preConfirm: () => {
+      const currentPassword = String(document.getElementById("pwCurrent")?.value ?? "");
+      const newPassword = String(document.getElementById("pwNew")?.value ?? "");
+      const newPassword2 = String(document.getElementById("pwNew2")?.value ?? "");
+
+      if (!currentPassword || !newPassword || !newPassword2) {
+        window.Swal?.showValidationMessage?.("Completa todos los campos");
+        return;
+      }
+      if (newPassword.length < 6) {
+        window.Swal?.showValidationMessage?.("La contraseña debe tener al menos 6 caracteres");
+        return;
+      }
+      if (newPassword !== newPassword2) {
+        window.Swal?.showValidationMessage?.("Las contraseñas no coinciden");
+        return;
+      }
+
+      return { currentPassword, newPassword, newPassword2 };
+    },
+  });
+
+  if (!res?.isConfirmed || !res.value) return;
+
+  try {
+    await updateAccountSettings({ action: "password", ...res.value });
+    await swalFire({ icon: "success", title: "Listo", text: "Contraseña actualizada" });
+  } catch (err) {
+    await showErrorAlert("No se pudo guardar", errorMessage(err, "No se pudo actualizar la contraseña"));
+  }
+}
+
+async function openSettingsDialog() {
+  if (!state.me) return;
+
+  const res = await swalFire({
+    title: "Ajustes",
+    input: "select",
+    inputOptions: {
+      photo: "Foto de perfil",
+      username: "Cambiar nombre de usuario",
+      displayName: "Poner/Cambiar apodo",
+      email: "Cambiar correo",
+      password: "Cambiar contraseña",
+    },
+    inputPlaceholder: "Selecciona una opción",
+    inputValidator: (value) => {
+      if (!value) return "Selecciona una opción";
+    },
+    showCancelButton: true,
+    confirmButtonText: "Continuar",
+    cancelButtonText: "Cerrar",
+  });
+
+  if (!res?.isConfirmed) return;
+
+  const choice = String(res.value ?? "");
+  if (choice === "photo") return openPhotoSettingsDialog();
+  if (choice === "username") return openUsernameSettingsDialog();
+  if (choice === "displayName") return openDisplayNameSettingsDialog();
+  if (choice === "email") return openEmailSettingsDialog();
+  if (choice === "password") return openPasswordSettingsDialog();
 }
 
 function bindSettings() {

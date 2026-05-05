@@ -36,7 +36,7 @@ Interfaz tipo “Messenger” con:
 ## UI
 - Botón “ojo”: mostrar/ocultar contraseña.
 - Botón “luna/sol”: cambiar entre tema claro y oscuro (se guarda en `localStorage`).
-- Botón “ajustes”: agregar/cambiar/borrar foto de perfil.
+- Botón “ajustes”: foto de perfil y datos de la cuenta (usuario, apodo, correo, contraseña).
 - Chat: menú “3 puntos” para vaciar chat y fijar chat (se guarda en `localStorage`).
 - Composer: emojis, stickers y adjuntos (fotos/documentos/video/audio).
 - Alertas: SweetAlert2 (cargado desde CDN en `index.html`). Si lo quieres 100% offline, descarga SweetAlert2 y reemplaza los `<script>/<link>` del CDN por archivos locales.
@@ -52,4 +52,5 @@ Interfaz tipo “Messenger” con:
 - `api/attachment.php?m=ID` (GET) devuelve el adjunto del mensaje (requiere sesión)
 - `api/avatar.php?u=ID` (GET) devuelve la foto de perfil (requiere sesión)
 - `api/profile_photo.php` (POST multipart) `file` para subir/cambiar foto, o (POST JSON) `{ action: "delete" }`
+- `api/account.php` (POST JSON) según `action`: `username`, `displayName`, `email`, `password`
 - `api/clear_chat.php` (POST JSON) `{ with: ID }` vacía el chat (requiere sesión)
